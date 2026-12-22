@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' https://cdn.cloudflare.steamstatic.com; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Hero tiers, hero-locked Antiques, squad builder, Strange Exchange calculator and boss guide for Dota 2: The Midway of Madness (Patch 7.42a). English and Vietnamese." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.8 6.5 7.2.7-5.5 4.8 1.7 7-6.2-3.7L5.8 21l1.7-7L2 9.2l7.2-.7z' fill='%23f5d061'/%3E%3C/svg%3E" />
+  <title>Dota 2: The Midway of Madness — Tactical Command Center</title>
+  <link rel="stylesheet" href="css/app.css?v=a4ef131b" />
+</head>
+<body class="antialiased font-sans selection:bg-amber-400/30 selection:text-amber-100 relative">
+
+  <!-- Backdrop: painted fallback, live 3D world, reading veil -->
+  <div id="cssBackdrop" aria-hidden="true"></div>
+  <canvas id="spatialFxCanvas" aria-hidden="true"></canvas>
+  <div id="worldVeil" aria-hidden="true"></div>
+  <svg width="0" height="0" class="absolute" aria-hidden="true"><defs id="liquidDefs"></defs></svg>
+
+  <!-- Non-blocking Toast Banner -->
+  <div id="toastBanner" role="status" aria-live="polite" class="fixed bottom-28 right-5 z-[70] hidden transform transition-all duration-300 translate-y-4 opacity-0">
+    <div class="carnival-panel border-white/30 px-4 py-3 rounded-2xl flex items-center gap-3 shadow-2xl">
+      <span id="toastIcon" class="text-[#f5d061] text-base">✦</span>
+      <span id="toastText" class="text-xs sm:text-sm font-medium text-white">Saved</span>
+    </div>
+  </div>
+
+  <!-- JSON Backup / Restore Modal -->
+  <div id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupTitle" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="carnival-panel modal-spring rounded-3xl max-w-xl w-full p-6 border-white/25">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="backupTitle" class="font-display text-lg font-bold text-white" data-i18n="backupTitle">Progress Backup &amp; JSON Sync</h3>
+        <button data-onclick="closeBackupModal()" data-close data-i18n-aria="closeLabel" aria-label="Close" class="w-8 h-8 rounded-full glass-pill text-slate-200 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-3" data-i18n="backupDesc">Your Antique checklist, achievements, Strange Exchange tree and 4-hero squad loadouts save automatically in this browser. Copy or download this JSON to move them to another browser or device.</p>
+      <textarea id="backupJsonArea" rows="7" spellcheck="false" aria-label="JSON" class="w-full rounded-2xl bg-black/50 border border-white/20 p-3 font-mono text-[11px] text-emerald-300 focus:outline-none focus:border-white/40"></textarea>
+      <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
+        <div class="flex gap-2">
+          <button data-onclick="copyBackupJson()" class="px-4 py-2 rounded-full text-xs font-bold btn-gold" data-i18n="copyJsonBtn">Copy JSON</button>
+          <button data-onclick="downloadBackupJson()" class="px-4 py-2 rounded-full text-xs font-semibold glass-pill text-white" data-i18n="downloadJsonBtn">Download .json</button>
+        </div>
+        <div class="flex gap-2">
+          <button data-onclick="importBackupJson()" class="px-4 py-2 rounded-full text-xs font-bold bg-teal-400/20 hover:bg-teal-400/30 text-teal-100 border border-teal-300/40 transition" data-i18n="importJsonBtn">Restore from Text</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hero Tactical Dossier Modal -->
+  <div id="heroDossierModal" role="dialog" aria-modal="true" aria-labelledby="dossierTitle" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div id="heroDossierContent" class="carnival-panel modal-spring rounded-3xl max-w-3xl w-full p-6 border-white/25 my-auto max-h-[90vh] overflow-y-auto">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+
+  <!-- Lightweight Floating Glass Tooltip -->
+  <div id="floatingTooltip" role="tooltip" class="fixed z-[60] pointer-events-none hidden max-w-xs rounded-2xl bg-[#161424]/95 border border-white/25 px-3.5 py-2.5 shadow-2xl backdrop-blur-2xl">
+    <div id="ftTitle" class="font-bold text-xs text-white"></div>
+    <div id="ftMeta" class="font-mono text-[11px] text-teal-300 mt-0.5 hidden"></div>
+    <div id="ftBody" class="text-[11px] text-slate-200 mt-1 leading-snug hidden"></div>
+  </div>
+
+  <!-- Floating glass top bar -->
+  <header class="sticky top-3 z-40 mx-auto px-3 sm:px-6" style="max-width: var(--shell);">
+    <div class="glass-bar rounded-full pl-4 pr-2 sm:pl-5 py-2 flex items-center justify-between gap-3" data-liquid="4">
+      <h1 class="flex items-center gap-2.5 min-w-0 font-display font-extrabold text-white text-sm sm:text-lg leading-none">
+        <svg class="w-7 h-7 shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.800l2.900 6.700 7.300.7-5.500 4.800 1.600 7.200L12 17.400l-6.300 3.800 1.600-7.200L1.800 9.200l7.300-.7z" fill="#f5c65b"/><circle cx="12" cy="11.600" r="3" fill="#7d0a20"/><ellipse cx="12" cy="11.600" rx=".9" ry="2.300" fill="#ffe9b0"/></svg>
+        <span class="hidden sm:inline truncate">THE MIDWAY OF MADNESS</span>
+        <span class="hidden lg:inline font-sans text-xs font-medium text-white/60 whitespace-nowrap">Patch 7.42a</span>
+      </h1>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <div class="flex items-center rounded-full bg-black/40 border border-white/15 p-0.5">
+          <button data-onclick="setLanguage('en')" id="lang-en">EN</button>
+          <button data-onclick="setLanguage('vi')" id="lang-vi">VI</button>
+        </div>
+        <button id="gfxBtn" data-onclick="cycleGfx()" class="px-3 py-1.5 rounded-full text-xs font-semibold glass-pill text-amber-100 whitespace-nowrap"><i class="not-italic hidden md:inline"></i><span></span></button>
+        <button data-onclick="openBackupModal()" data-i18n-aria="backupBtn" aria-label="JSON Backup" class="px-2.5 md:px-3 py-1.5 rounded-full text-xs font-semibold glass-pill text-white whitespace-nowrap flex items-center"><svg class="w-4 h-4 md:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.500 10L12 14.500 16.500 10M4 17v2.500h16V17"/></svg><span class="hidden md:inline" data-i18n="backupBtn">JSON Backup</span></button>
+        <button id="resetBtn" data-onclick="resetAllProgress()" class="px-3 py-1.5 rounded-full text-xs font-semibold glass-pill text-slate-200 hover:text-rose-200 whitespace-nowrap">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Dock: the four modules -->
+  <div class="dock glass-bar rounded-full max-sm:rounded-[26px]" data-liquid="4">
+    <nav role="tablist" aria-label="Modules">
+      <button data-onclick="switchModule('heroes')" id="nav-heroes" role="tab" aria-controls="mod-heroes" aria-selected="true" tabindex="0" class="mod-btn active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l9.5 9.5M4 4h3.5l9 9M4 4v3.5l9 9M20 4l-5 5M20 4h-3.5l-3 3M20 4v3.5l-3 3M5 14l5 5M7.5 16.5L4 20M19 14l-5 5M16.5 16.5L20 20"/></svg>
+        <span data-i18n="tabHeroes">Heroes</span>
+      </button>
+      <button data-onclick="switchModule('antiques')" id="nav-antiques" role="tab" aria-controls="mod-antiques" aria-selected="false" tabindex="-1" class="mod-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h10l4 6L12 21 3 9.500zM3 9.500h18M9 9.500L12 21l3-11.500M7 3.500l2 6 3-6 3 6 2-6"/></svg>
+        <span data-i18n="tabAntiques">Antiques</span>
+      </button>
+      <button data-onclick="switchModule('planner')" id="nav-planner" role="tab" aria-controls="mod-planner" aria-selected="false" tabindex="-1" class="mod-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2.500V5M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></svg>
+        <span data-i18n="tabPlanner">Squad &amp; Cogs</span>
+      </button>
+      <button data-onclick="switchModule('bosses')" id="nav-bosses" role="tab" aria-controls="mod-bosses" aria-selected="false" tabindex="-1" class="mod-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3.500 0 7 1 7 1s.8 10-2.200 13.500C15.200 19.500 13.300 21 12 21s-3.200-1.500-4.800-3.500C4.200 14 5 4 5 4s3.500-1 7-1zM8 9.500c1-.8 2.200-.8 3 .3M13 9.800c.8-1.100 2-1.100 3-.3M8.500 14c2 2 5 2 7 0"/></svg>
+        <span data-i18n="tabBosses">Bosses</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Main Spatial Workspace Container -->
+  <main class="relative z-10 pt-2 pb-32">
+
+    <!-- ===================================================================== -->
+    <!-- MODULE 1: 31-HERO ROSTER & META TIER COMPENDIUM                       -->
+    <!-- ===================================================================== -->
+    <section id="mod-heroes" role="tabpanel" aria-labelledby="nav-heroes" class="space-y-6">
+      <!-- Stage: hero select -->
+      <div id="stage-heroes" class="stage">
+        <div id="heroStage" aria-hidden="true">
+          <div class="halo"></div><div class="glow"></div><div class="disc"></div><div class="loading"></div>
+          <div id="heroActor"></div>
+        </div>
+        <div id="spotCopy" class="copy"></div>
+        <div id="heroStrip"></div>
+      </div>
+
+      <div class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 class="font-display text-2xl font-bold text-[#ffdf94]" data-i18n="heroRosterTitle">The Midway of Madness: 31-Hero Roster &amp; Meta Tiers</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1" data-i18n="heroRosterSub">All 9 Free Starters (including Bex &amp; Bogg) and all 22 heroes that unlock for 100 Cogs each. Click a hero for skills, Souvenirs, a late-game build and the exact hero-locked Antique pool.</p>
+          </div>
+
+          <div class="w-full lg:w-72">
+            <input id="heroSearchInput" data-oninput="renderHeroRoster()" type="text" data-i18n-ph="heroSearchPh" placeholder="Search hero, role, or Antique..." class="w-full rounded-full glass-subcard px-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white/40" />
+          </div>
+        </div>
+
+        <!-- Filter Buttons -->
+        <div id="heroFilters" class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-white/10">
+          <!-- Populated via JS -->
+        </div>
+        <p class="text-xs text-slate-300 mt-3" data-i18n="dataNote">Tiers, win rates and builds: community run data from dotacounterpick.com, 21 Dec 2026. They shift with every patch.</p>
+      </div>
+
+      <!-- 31-Hero 3D Glass Grid -->
+      <div id="heroRosterGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-4">
+        <!-- Populated via JS -->
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MODULE 2: 26-ANTIQUE HERO-LOCKED MATRIX & ACHIEVEMENT TRACKER     -->
+    <!-- ===================================================================== -->
+    <section id="mod-antiques" role="tabpanel" aria-labelledby="nav-antiques" class="hidden space-y-6">
+      <!-- Stage: the relic -->
+      <div class="stage">
+        <div class="copy pb-4">
+          <div id="antiqueRing" class="mb-4"></div>
+          <h2 class="stage-title" data-i18n="stageAntiquesTitle">Antique Vault</h2>
+          <p id="antiqueGoalText" class="stage-sub mt-3 text-base text-white/90"></p>
+          <button data-onclick="scrollToEl('antiqueMatrixPanel')" class="btn-gold rounded-full px-7 py-3.5 text-sm mt-5" data-i18n="stageAntiquesBtn">Open the checklist</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 carnival-panel rounded-3xl p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 class="font-display text-2xl font-bold text-[#ffdf94]" data-i18n="ach21Title">Zero-Cog 22-Antique Achievement Route</h2>
+            <span id="antiqueCraftedCountBadge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/40">
+              0 / 21 Crafted
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mb-3" data-i18n="ach21Sub">The achievement needs any 22 of the 26 Antiques. These 3 Free Starters cover 22 without a single Cog spent on hero unlocks. Progress carries over between runs.</p>
+          <div id="antiqueRoute" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <!-- Populated via JS -->
+          </div>
+          <p class="text-xs text-slate-300 mt-3" data-i18n="routeSpare">Spares if one fails: Apex (any hero), Arcanist's Armor (Crystal Maiden or Legion Commander), Vermillion Robe (Legion Commander).</p>
+        </div>
+
+        <div class="lg:col-span-6 carnival-panel-teal rounded-3xl p-5 sm:p-6">
+          <h3 class="font-display text-xl font-bold text-teal-200 mb-1" data-i18n="midwayMilestonesTitle">Midway of Madness Achievements &amp; Rewards</h3>
+          <p class="text-xs text-slate-300 mb-3" data-i18n="midwayMilestonesSub">All 28 achievements. Click one to check it off:</p>
+          <div id="midwayMilestonesList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </div>
+
+      <div id="antiqueMatrixPanel" class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="font-display text-xl font-bold text-white" data-i18n="antiqueMatrixTitle">26-Antique Hero-Locked Crafting Matrix (Click to Check Off)</h3>
+            <p class="text-xs text-slate-300" data-i18n="antiqueMatrixSub">Search by Antique or hero name for the gold cost, Augment slots and which heroes can craft it. All 26 count toward the achievement.</p>
+          </div>
+          <input id="antiqueSearchInput" data-oninput="renderAntiquesGrid()" type="text" data-i18n-ph="antiqueSearchPh" placeholder="Filter by Antique or hero..." class="w-full sm:w-64 rounded-full glass-subcard px-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-white/40" />
+        </div>
+
+        <div id="antiquesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MODULE 3: 4-HERO SQUAD DRAFT, 6-SLOT LOADOUT & STRANGE EXCHANGE COGS  -->
+    <!-- ===================================================================== -->
+    <section id="mod-planner" role="tabpanel" aria-labelledby="nav-planner" class="hidden space-y-6">
+      <!-- Stage: squad line-up -->
+      <div class="stage">
+        <div id="squadLineup"></div>
+        <div class="copy pb-4 !max-w-none flex flex-wrap items-center justify-center gap-2.5">
+          <button data-onclick="scrollToEl('squadPanel')" class="btn-gold rounded-full px-7 py-3.5 text-sm" data-i18n="stageSquadBtn">Edit squad and items</button>
+          <button data-onclick="scrollToEl('cogsPanel')" class="glass-pill rounded-full px-6 py-3.5 text-sm font-bold text-white" data-i18n="stageCogsBtn">Plan your Cogs</button>
+        </div>
+      </div>
+
+      <!-- 4-Hero Squad Draft & 6-Slot + Souvenir Loadout -->
+      <div id="squadPanel" class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="font-display text-2xl font-bold text-[#ffdf94]" data-i18n="squadTitle">4-Hero Squad Draft &amp; 6-Slot Endgame Loadout Builder</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1" data-i18n="squadSub">Build your 4-player co-op squad, check role coverage, and set each hero's 6-slot build.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button data-onclick="loadMetaComp('meta')" data-i18n="presetMeta" class="px-3.5 py-1.5 rounded-full text-xs font-bold glass-pill text-[#f5d061]">✦ 56% Win Rate Meta Squad</button>
+            <button data-onclick="loadMetaComp('starter')" data-i18n="presetFree" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-emerald-200">Zero-Cog Squad (53%)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- 4 Squad Slots -->
+          <div id="squadDraftSlots" class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <!-- Populated via JS -->
+          </div>
+
+          <!-- Synergy Report -->
+          <div class="lg:col-span-5 rounded-2xl glass-subcard p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2.5">
+                <span class="text-xs font-mono uppercase text-[#f5d061]" data-i18n="squadDiagnosticTitle">Squad Synergy Diagnostic</span>
+                <span id="squadGradeBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200">S-Tier</span>
+              </div>
+              <div id="squadRoleBars" class="grid grid-cols-2 gap-2 text-xs mb-3"></div>
+            </div>
+            <div id="squadTipText" class="text-xs text-slate-200 bg-black/35 p-3 rounded-xl border border-white/10"></div>
+          </div>
+        </div>
+
+        <!-- Active Hero 6-Slot Inventory Editor -->
+        <div class="mt-5 pt-5 border-t border-white/10">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="text-xs sm:text-sm font-bold text-white">
+              <span data-i18n="editingLoadoutLabel">Editing 6-Slot Loadout for:</span>
+              <span id="editingHeroTitle" class="text-[#f5d061] ml-1">Legion Commander</span>
+            </div>
+            <select id="squadHeroSelector" data-onchange="changeSquadSlotHero(this.value)" aria-label="Hero" class="bg-[#14111f] border border-white/20 rounded-full px-3.5 py-1.5 text-xs text-white focus:outline-none focus:border-white/60">
+              <!-- Populated via JS -->
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div id="activeSixSlots" class="lg:col-span-5 grid grid-cols-3 gap-2.5 glass-subcard p-3.5 rounded-2xl">
+              <!-- Populated via JS -->
+            </div>
+            <div class="lg:col-span-7 glass-subcard p-3.5 rounded-2xl">
+              <div class="text-xs text-slate-300 mb-2" data-i18n="clickEquipHint">Click to equip into an open slot. Antiques shown are the ones this hero can craft. Click an equipped slot to remove it.</div>
+              <div id="quickEquipPalette" class="grid grid-cols-5 sm:grid-cols-8 gap-2 max-h-[400px] overflow-y-auto p-1">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Strange Exchange 8-Path Upgrade Tree & Cog Calculator (20 + 2p Formula) -->
+      <div id="cogsPanel" class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 class="font-display text-2xl font-bold text-[#ffdf94]" data-i18n="cogsTitle">Strange Exchange: 8-Path Upgrade Tree &amp; Cog Calculator</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1" data-i18n="cogsFormulaDesc">Each upgrade point costs 20 + 2p Cogs, where p is the number of points already bought. Nodes unlock in order and cost 1 to 6 points each. The full tree is 64 nodes and 146 points.</p>
+          </div>
+
+          <div class="flex flex-wrap lg:flex-nowrap shrink-0 items-center gap-2.5">
+            <div class="glass-subcard rounded-2xl px-3.5 py-2">
+              <span class="block text-[11px] font-mono uppercase text-slate-400" data-i18n="totalPtsLabel">Total Points</span>
+              <span id="cogsTotalPts" class="font-mono text-base font-bold text-white">0 / 146</span>
+            </div>
+            <div class="glass-subcard rounded-2xl px-3.5 py-2">
+              <span class="block text-[11px] font-mono uppercase text-slate-400" data-i18n="totalCogsCostLabel">Total Cogs Spent</span>
+              <span id="cogsTotalSpent" class="font-mono text-base font-bold text-[#f5d061]">0 Cogs</span>
+            </div>
+            <div class="glass-subcard rounded-2xl px-3.5 py-2">
+              <span class="block text-[11px] font-mono uppercase text-slate-400" data-i18n="nextPtCostLabel">Next Point (20 + 2p)</span>
+              <span id="cogsNextCost" class="font-mono text-base font-bold text-teal-300">20 Cogs</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Presets & Milestone Budgets -->
+        <div class="flex flex-wrap items-center gap-2 pb-4 mb-4 border-b border-white/10">
+          <span class="text-xs text-slate-300 mr-1" data-i18n="presetsLabel">Presets:</span>
+          <button data-onclick="applyStrangePreset('carry')" data-i18n="presetCarry" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-rose-200">⚔ Physical Carry (40 Pts)</button>
+          <button data-onclick="applyStrangePreset('caster')" data-i18n="presetCaster" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-purple-200">🔮 Spell Caster (40 Pts)</button>
+          <button data-onclick="applyStrangePreset('tank')" data-i18n="presetTank" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-emerald-200">🛡 Tank / Support (40 Pts)</button>
+          <button data-onclick="applyStrangePreset('starter10')" data-i18n="presetEarly" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-sky-200">🌱 Early 10-Pt Rush</button>
+          <button data-onclick="applyStrangePreset('max146')" data-i18n="presetMax" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-[#f5d061]">👑 Max 146 Pts</button>
+          <button data-onclick="applyStrangePreset('clear')" data-i18n="presetClear" class="px-3.5 py-1.5 rounded-full text-xs font-semibold glass-pill text-slate-300">Reset (0)</button>
+        </div>
+
+        <div id="strangePathsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MODULE 4: ASCENSION TIERS, BOSS GUIDES & COGLIACCI REACTION DRILL     -->
+    <!-- ===================================================================== -->
+    <section id="mod-bosses" role="tabpanel" aria-labelledby="nav-bosses" class="hidden space-y-6">
+      <!-- Stage: Cogliacci -->
+      <div class="stage">
+        <div class="copy pb-4">
+          <h2 class="stage-title">Cogliacci</h2>
+          <p class="stage-sub mt-3 text-base text-white/90 max-w-md" data-i18n="stageBossSub">The final boss of the Midway. He cannot be stunned.</p>
+          <div class="flex flex-wrap gap-2 mt-4">
+            <div class="stat glass-bar"><b>150,000</b><span>HP</span></div>
+            <div class="stat glass-bar"><b>65</b><span data-i18n="statArmor">armor</span></div>
+            <div class="stat glass-bar"><b>35%</b><span data-i18n="statMagic">magic resistance</span></div>
+          </div>
+          <div class="flex flex-wrap gap-2.5 mt-5">
+            <button data-onclick="scrollToEl('drillPanel')" class="btn-gold rounded-full px-7 py-3.5 text-sm" data-i18n="stageDrillBtn">Train your reactions</button>
+            <button data-onclick="scrollToEl('ascensionPanel')" class="glass-pill rounded-full px-6 py-3.5 text-sm font-bold text-white" data-i18n="stageTiersBtn">Ascension tiers</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 Ascension Tiers Table -->
+      <div id="ascensionPanel" class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <h2 class="font-display text-2xl font-bold text-[#ffdf94] mb-1" data-i18n="ascensionTitle">Ascension Tiers: Clown → Joker → Jester → Harlequin → Puppet King → Insanity</h2>
+        <p class="text-xs sm:text-sm text-slate-300 mb-4" data-i18n="ascensionSub">Up to Puppet King, each tier adds +9% enemy HP and +6% enemy damage. Insanity then grows endlessly by about +3% HP and +2% damage per level. Extra lives get pricier and less unearned gold rolls over.</p>
+
+        <div class="overflow-x-auto glass-subcard rounded-2xl p-2">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[#d4af37]/35 text-[#f5d061] font-mono uppercase">
+                <th class="py-2.5 px-3" data-i18n="thTier">Tier</th>
+                <th class="py-2.5 px-3" data-i18n="thScaling">Enemy Scaling</th>
+                <th class="py-2.5 px-3" data-i18n="thLifeCost">Extra Life</th>
+                <th class="py-2.5 px-3" data-i18n="thGoldRoll">Gold Rollover</th>
+                <th class="py-2.5 px-3" data-i18n="thCogs">Cog Bonus</th>
+                <th class="py-2.5 px-3" data-i18n="thRules">What Changes</th>
+              </tr>
+            </thead>
+            <tbody id="ascensionBody" class="divide-y divide-white/10 text-slate-200">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Secret Boss: Aghanim, the Apex Mage + Cogliacci Phase 2 Reflex Mini-Game -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Secret Aghanim Unlock Guide -->
+        <div class="lg:col-span-6 carnival-panel-teal rounded-3xl p-5 sm:p-6">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-display text-xl font-bold text-teal-200" data-i18n="aghanimTitle">Secret Boss: Aghanim, the Apex Mage</h3>
+            <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-teal-400/20 text-teal-100 border border-teal-300/40 whitespace-nowrap" data-i18n="aghanimBadge">INSANITY ONLY</span>
+          </div>
+          <p class="text-xs text-slate-200 mb-4" data-i18n="aghanimSub">Three steps on Insanity (Tier 6+) open the portal to Aghanim:</p>
+
+          <div class="space-y-3 text-xs">
+            <div class="p-3.5 rounded-2xl glass-subcard border-teal-300/30">
+              <div class="font-bold text-teal-200" data-i18n="aghStep1Title">Step 1: Find Rubick After Round 1</div>
+              <p class="text-slate-200/90 mt-1" data-i18n="aghStep1Desc">He only appears on Insanity, in roughly 1 run in 4 according to most guides. If he is not there after the first round, restart. Buy his Tome of Aghanim for 500 gold; one player is enough. Do not buy the 250-gold Scroll, it cannot open the portal.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl glass-subcard border-teal-300/30">
+              <div class="font-bold text-teal-200" data-i18n="aghStep2Title">Step 2: Keep the Tome of Aghanim UNUSED</div>
+              <p class="text-slate-200/90 mt-1" data-i18n="aghStep2Desc">Never consume it. Rubick returns in the last safe room before Cogliacci. Hand him the unused Tome there.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl glass-subcard border-teal-300/30">
+              <div class="font-bold text-teal-200" data-i18n="aghStep3Title">Step 3: Stand on the Four Pressure Plates</div>
+              <p class="text-slate-200/90 mt-1" data-i18n="aghStep3Desc">Four 2×2 plates light up around Rubick. Every living teammate must stand on them together for about 6 seconds. Guides disagree on whether this skips Cogliacci, so keep your cooldowns ready.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl glass-subcard border-amber-300/35">
+              <div class="font-bold text-[#f5d061]" data-i18n="aghStep4Title">Plan B: Aghanim's Scepter</div>
+              <p class="text-slate-200/90 mt-1" data-i18n="aghStep4Desc">No Tome left? Rubick also accepts a full Aghanim's Scepter (4,200 gold). He takes its power and leaves you a Shattered Scepter.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cogliacci Phase 2 Attack Cycle & Interactive Reaction Simulator -->
+        <div id="drillPanel" class="lg:col-span-6 carnival-panel-crimson rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 class="font-display text-xl font-bold text-rose-200" data-i18n="cogliacciTitle">Cogliacci Reaction Drill</h3>
+              <span id="drillScoreBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-white/10 text-[#f5d061] border border-white/20 backdrop-blur-md">
+                Streak: 0 | Best: --
+              </span>
+            </div>
+            <p class="text-xs text-rose-100/90 mb-3" data-i18n="cogliacciSub">From Harlequin up, Cogliacci returns for a second form, the Encore. Read the telegraph and pick the right answer within 4 seconds.</p>
+
+            <!-- Interactive Arena Box -->
+            <div id="drillBox" aria-live="assertive" class="rounded-2xl glass-subcard border-rose-300/30 p-4 text-center min-h-[155px] flex flex-col items-center justify-center">
+              <div id="drillTitle" class="font-display font-bold text-base text-white">
+                Cogliacci Phase 2 Reflex Simulator
+              </div>
+              <p id="drillDesc" class="text-xs text-slate-300 mt-1 max-w-sm">
+                Press Start to face randomized Phase 2 telegraphs and measure your millisecond counter-reaction!
+              </p>
+              <div id="drillBarWrap" class="w-full max-w-xs h-1.5 bg-white/10 rounded-full overflow-hidden mt-3 hidden">
+                <div id="drillBar" class="h-full bg-gradient-to-r from-[#f5d061] to-[#fb7185] w-full"></div>
+              </div>
+            </div>
+
+            <!-- 4 Tactical Response Buttons -->
+            <div id="drillButtons" class="grid grid-cols-2 gap-2.5 mt-3">
+              <!-- Populated via JS -->
+            </div>
+          </div>
+
+          <button id="drillStartBtn" data-onclick="startCogliacciDrill()" class="mt-4 w-full py-3.5 rounded-full text-sm btn-gold">
+            Start Cogliacci Reaction Drill
+          </button>
+        </div>
+      </div>
+
+      <!-- Cogliacci Ability Reference -->
+      <div class="carnival-panel rounded-3xl p-5 sm:p-6">
+        <h3 class="font-display text-xl font-bold text-[#f5d061]" data-i18n="abilitiesTitle">Cogliacci Ability Reference</h3>
+        <p class="text-xs text-slate-300 mb-4" data-i18n="abilitiesSub">Damage runs from Tier 1 to Tier 6. Base stats: 150,000 HP, 65 armor, 35% magic resistance, and he cannot be stunned.</p>
+        <div id="abilityList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+    </section>
+
+    <p class="text-center text-xs text-slate-300 pt-8" data-i18n="fanNote">Unofficial fan project. Not affiliated with Valve. Dota 2 and its hero art belong to Valve.</p>
+  </main>
+
+  <script src="js/actions.js?v=9b42ace6"></script>
+  <script src="js/app.js?v=b49e9a94"></script>
+</body>
+</html>
